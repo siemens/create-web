@@ -5,7 +5,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 
-type AngularAssetPattern = { glob: string; input: string; output?: string };
+type AngularAssetPattern = { glob: string; input: string; output?: string; ignore?: string[] };
 type AngularAsset = string | AngularAssetPattern;
 
 export type ScaffoldLayout = {
@@ -36,7 +36,17 @@ export type TemplatePackage = {
   name?: string;
   scripts?: Record<string, string>;
   dependencies?: Record<string, string>;
+  devDependencies?: Record<string, string>;
   [key: string]: unknown;
+};
+
+type I18nBuilderConfig = {
+  dir: string;
+  glob: string;
+  assetSourceDir: string;
+  assetSourceGlob: string;
+  mergeDirs: string[];
+  options: { mainFallback: string; intermediate: string };
 };
 
 type AngularWorkspace = {
@@ -44,7 +54,11 @@ type AngularWorkspace = {
     string,
     {
       architect: {
-        build: { options: { assets: AngularAsset[]; styles: string[] } };
+        build: {
+          builder: string;
+          options: { assets: AngularAsset[]; styles: string[]; i18nBuilder?: I18nBuilderConfig[] };
+        };
+        serve?: { builder: string };
       };
     }
   >;
@@ -53,6 +67,23 @@ type AngularWorkspace = {
 type TemplateFile = { relativePath: string; content: Buffer | string };
 type OutputPathMapper = (sourcePath: string) => string;
 
+type LanguagePack = {
+  dependency: string;
+  builderDependency: string;
+  directory: string;
+};
+
+type LanguageAssetsDirectory = {
+  sourceDirectory: string;
+  projectDirectory: string;
+  englishFile: string;
+};
+
+type GeneratedLanguageTemplate = {
+  sourcePath: string;
+  relativePath: string;
+};
+
 type SiemensTheme = {
   dependency: string;
   version: string;
@@ -60,6 +91,7 @@ type SiemensTheme = {
   files: string[];
   stylesheet?: string;
   defaultStylesheet?: string;
+  languagePack?: LanguagePack;
 };
 
 const siemensThemes: Record<string, SiemensTheme | undefined> = {
@@ -69,6 +101,11 @@ const siemensThemes: Record<string, SiemensTheme | undefined> = {
     registry: 'https://code.siemens.com/api/v4/projects/732/packages/npm/',
     files: ['src/brand.scss'],
     defaultStylesheet: 'node_modules/@siemens/element-theme/src/theme.scss',
+    languagePack: {
+      dependency: '@simpl/element-language-pack',
+      builderDependency: '@simpl/i18n-builders',
+      directory: 'element-ng',
+    },
   },
   ix: {
     dependency: '@siemens-ix/corporate-theme',
@@ -294,6 +331,86 @@ const createOutputPathMapper = (
   };
 };
 
+const getLanguageAssetsDirectory = ({
+  files,
+  layoutIds,
+  assetInputs,
+  getOutputPath,
+}: {
+  files: string[];
+  layoutIds: Set<string>;
+  assetInputs: string[];
+  getOutputPath: OutputPathMapper;
+}): LanguageAssetsDirectory | undefined => {
+  const normalizedInputs = assetInputs.map(input => path.normalize(input));
+  const englishFile = files.find(file => {
+    const normalizedFile = path.normalize(file);
+    return (
+      path.basename(normalizedFile) === 'en.json' &&
+      path.basename(path.dirname(normalizedFile)) === 'i18n' &&
+      includesLayoutFile(normalizedFile, layoutIds) &&
+      normalizedInputs.some(input => normalizedFile.startsWith(input + path.sep))
+    );
+  });
+  if (!englishFile) {
+    return undefined;
+  }
+  const sourceDirectory = path.dirname(englishFile);
+  return {
+    sourceDirectory,
+    projectDirectory: getOutputPath(sourceDirectory).split(path.sep).join('/'),
+    englishFile,
+  };
+};
+
+const configureLanguagePack = ({
+  templatePackage,
+  languagePack,
+  files,
+  layoutIds,
+  assetInputs,
+  getOutputPath,
+  templateName,
+}: {
+  templatePackage: TemplatePackage;
+  languagePack: LanguagePack;
+  files: string[];
+  layoutIds: Set<string>;
+  assetInputs: string[];
+  getOutputPath: OutputPathMapper;
+  templateName: string;
+}): LanguageAssetsDirectory => {
+  const languageAssetsDirectory = getLanguageAssetsDirectory({
+    files,
+    layoutIds,
+    assetInputs,
+    getOutputPath,
+  });
+  if (!languageAssetsDirectory) {
+    throw new Error(`Template "${templateName}" has no en.json file in its configured assets.`);
+  }
+  for (const dependency of [languagePack.dependency, languagePack.builderDependency]) {
+    if (!Object.hasOwn(templatePackage.devDependencies ?? {}, dependency)) {
+      throw new Error(`Template "${templateName}" is missing the dev dependency "${dependency}".`);
+    }
+  }
+  return languageAssetsDirectory;
+};
+
+const excludeAssetFile = (assets: AngularAsset[], filePath: string, templateName: string) => {
+  const normalizedFile = path.normalize(filePath);
+  const asset = assets.find(
+    (entry): entry is AngularAssetPattern =>
+      typeof entry !== 'string' &&
+      normalizedFile.startsWith(path.normalize(entry.input) + path.sep),
+  );
+  if (!asset) {
+    throw new Error(`Template "${templateName}" does not copy "${filePath}" as an asset.`);
+  }
+  const ignoredPath = path.relative(asset.input, normalizedFile).split(path.sep).join('/');
+  asset.ignore = [...new Set([...(asset.ignore ?? []), ignoredPath])];
+};
+
 /** Keeps relative imports and resource references valid when files move to their output paths. */
 const rebaseReferences = (
   content: string,
@@ -513,13 +630,68 @@ export const prepareTemplateFiles = ({
     ...settings.dependencies,
     ...layouts.flatMap(selectedLayout => selectedLayout.scaffold.dependencies ?? []),
   ]);
+  if (!siemensTheme && theme) {
+    dependencyNames.delete(theme.dependency);
+  }
   const sourceDependencies = templatePackage.dependencies ?? {};
   for (const dependency of dependencyNames) {
     if (!Object.hasOwn(sourceDependencies, dependency)) {
       throw new Error(`Template "${templateName}" is missing the dependency "${dependency}".`);
     }
   }
-  const pkg: TemplatePackage = {
+  const layoutAssets = preserveHierarchy ? [] : (selectedLayout.scaffold.angular?.assets ?? []);
+  const getOutputPath = createOutputPathMapper(layout, routesFile, layoutAssets, preserveHierarchy);
+  const sourceWorkspace = settings.angular
+    ? (JSON.parse(
+        fs.readFileSync(path.join(templateDir, 'angular.json'), 'utf-8'),
+      ) as AngularWorkspace)
+    : undefined;
+  if (sourceWorkspace && Object.keys(sourceWorkspace.projects).length !== 1) {
+    throw new Error(`Template "${templateName}" must define exactly one Angular project.`);
+  }
+  const configuredAssets =
+    preserveHierarchy && sourceWorkspace
+      ? sourceWorkspace.projects[Object.keys(sourceWorkspace.projects)[0]].architect.build.options
+          .assets
+      : layoutAssets;
+  const assetInputs = configuredAssets.flatMap(asset =>
+    typeof asset === 'string' ? [] : [asset.input],
+  );
+  const languagePack = siemensTheme ? theme?.languagePack : undefined;
+  const languageAssets = languagePack
+    ? configureLanguagePack({
+        templatePackage,
+        languagePack,
+        files: allFiles,
+        layoutIds,
+        assetInputs,
+        getOutputPath,
+        templateName,
+      })
+    : undefined;
+  let generatedLanguageTemplate: GeneratedLanguageTemplate | undefined;
+  if (languageAssets) {
+    const sourcePath = path.join(languageAssets.sourceDirectory, 'template.json');
+    if (!allFiles.includes(sourcePath)) {
+      generatedLanguageTemplate = {
+        sourcePath,
+        relativePath: path.join(languageAssets.projectDirectory, 'template.json'),
+      };
+    }
+  }
+  const themeDevDependencies = new Set(
+    theme?.languagePack
+      ? [theme.languagePack.dependency, theme.languagePack.builderDependency]
+      : [],
+  );
+  const devDependencies = templatePackage.devDependencies
+    ? Object.fromEntries(
+        Object.entries(templatePackage.devDependencies).filter(
+          ([dependency]) => siemensTheme || !themeDevDependencies.has(dependency),
+        ),
+      )
+    : undefined;
+  const basePackage: TemplatePackage = {
     ...templatePackage,
     name: packageName,
     dependencies: {
@@ -530,21 +702,14 @@ export const prepareTemplateFiles = ({
       ),
       ...(siemensTheme && theme ? { [theme.dependency]: theme.version } : {}),
     },
+    ...(devDependencies ? { devDependencies } : {}),
   };
+  const pkg = basePackage;
 
-  const layoutAssets = preserveHierarchy ? [] : (selectedLayout.scaffold.angular?.assets ?? []);
-  const getOutputPath = createOutputPathMapper(layout, routesFile, layoutAssets, preserveHierarchy);
   let globalStyles: ReturnType<typeof prepareGlobalStyles> | undefined;
   let angularContent: string | undefined;
-  if (settings.angular) {
-    const sourceWorkspace: AngularWorkspace = JSON.parse(
-      fs.readFileSync(path.join(templateDir, 'angular.json'), 'utf-8'),
-    );
-    const projectNames = Object.keys(sourceWorkspace.projects);
-    if (projectNames.length !== 1) {
-      throw new Error(`Template "${templateName}" must define exactly one Angular project.`);
-    }
-    const sourceProject = projectNames[0];
+  if (sourceWorkspace) {
+    const sourceProject = Object.keys(sourceWorkspace.projects)[0];
     const workspace = replaceProjectReferences(
       sourceWorkspace,
       sourceProject,
@@ -589,6 +754,29 @@ export const prepareTemplateFiles = ({
         { glob: '**/*', input: 'public' },
       ];
     }
+    if (languagePack && languageAssets) {
+      const build = workspace.projects[templateName].architect.build;
+      build.builder = '@simpl/i18n-builders:application';
+      options.i18nBuilder = [
+        {
+          dir: 'assets/i18n/',
+          glob: '**/*.json',
+          assetSourceDir: languageAssets.projectDirectory,
+          assetSourceGlob: '**/*.json',
+          mergeDirs: [`node_modules/${languagePack.dependency}/${languagePack.directory}`],
+          options: { mainFallback: 'en.json', intermediate: 'template.json' },
+        },
+      ];
+      const serve = workspace.projects[templateName].architect.serve;
+      if (serve) {
+        serve.builder = '@simpl/i18n-builders:dev-server';
+      }
+      excludeAssetFile(
+        options.assets,
+        path.join(languageAssets.projectDirectory, 'template.json'),
+        templateName,
+      );
+    }
     angularContent = formatJson(workspace) + '\n';
     if (pkg.scripts) {
       pkg.scripts = replaceProjectReferences(pkg.scripts, sourceProject, templateName) as Record<
@@ -607,6 +795,9 @@ export const prepareTemplateFiles = ({
         (siemensTheme || !theme || (file !== '_npmrc' && !themeFiles.has(file))),
     )
     .map(sourcePath => ({ sourcePath, relativePath: getOutputPath(sourcePath) }));
+  if (generatedLanguageTemplate) {
+    files.push(generatedLanguageTemplate);
+  }
   const destinations = new Map<string, string>();
   for (const { sourcePath, relativePath } of files) {
     if (
@@ -644,6 +835,8 @@ export const prepareTemplateFiles = ({
       content = angularContent;
     } else if (sourcePath === '_npmrc' && siemensTheme && theme) {
       content = `${theme.dependency.split('/')[0]}:registry=${theme.registry}\n`;
+    } else if (generatedLanguageTemplate?.sourcePath === sourcePath && languageAssets) {
+      content = fs.readFileSync(path.join(templateDir, languageAssets.englishFile));
     } else {
       content =
         globalStyles?.contents.get(sourcePath) ??

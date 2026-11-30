@@ -1192,6 +1192,129 @@ test('adds the Element brand stylesheet when the Siemens theme is requested', ()
   );
 });
 
+test('adds the Element language pack only when the Siemens theme is requested', () => {
+  run([projectName, '--template', 'element-starter', '--siemens-theme', '--no-interactive'], {
+    cwd: genRoot,
+  });
+
+  const themedProject = genPath();
+  const themedPackage: TemplatePackage = JSON.parse(
+    fs.readFileSync(path.join(themedProject, 'package.json'), 'utf-8'),
+  );
+  const themedWorkspace = JSON.parse(
+    fs.readFileSync(path.join(themedProject, 'angular.json'), 'utf-8'),
+  );
+  const { build, serve } = themedWorkspace.projects['element-starter'].architect;
+  expect(build.builder).toBe('@simpl/i18n-builders:application');
+  expect(serve.builder).toBe('@simpl/i18n-builders:dev-server');
+  expect(themedPackage.devDependencies).toHaveProperty('@simpl/element-language-pack', '2.9.1');
+  expect(themedPackage.devDependencies).toHaveProperty('@simpl/i18n-builders', '22.0.0');
+  expect(build.options.i18nBuilder).toEqual([
+    {
+      dir: 'assets/i18n/',
+      glob: '**/*.json',
+      assetSourceDir: 'public/assets/i18n',
+      assetSourceGlob: '**/*.json',
+      mergeDirs: ['node_modules/@simpl/element-language-pack/element-ng'],
+      options: { mainFallback: 'en.json', intermediate: 'template.json' },
+    },
+  ]);
+  expect(themedPackage.scripts?.build).toBe('ng build');
+  expect(themedPackage.scripts?.['build:prod']).toBe('ng build --configuration production');
+  expect(themedPackage.scripts?.watch).toBe('ng build --watch');
+  expect(themedPackage.scripts?.start).toBe('ng serve');
+  expect(fs.readFileSync(path.join(themedProject, 'src/app/app.config.ts'), 'utf-8')).toContain(
+    "prefix: './assets/i18n/'",
+  );
+  expect(fs.readFileSync(path.join(themedProject, 'public/assets/i18n/template.json'))).toEqual(
+    fs.readFileSync(
+      path.join(CLI_PATH, 'template-element/src/app/layouts/starter/assets/i18n/en.json'),
+    ),
+  );
+  expect(build.options.assets).toContainEqual({
+    glob: '**/*',
+    input: 'public',
+    ignore: ['assets/i18n/template.json'],
+  });
+
+  fs.rmSync(themedProject, { recursive: true, force: true });
+  run([projectName, '--template', 'element-starter', '--no-siemens-theme', '--no-interactive'], {
+    cwd: genRoot,
+  });
+
+  const defaultPackage: TemplatePackage = JSON.parse(
+    fs.readFileSync(path.join(genPath(), 'package.json'), 'utf-8'),
+  );
+  expect(defaultPackage.dependencies).not.toHaveProperty('@simpl/brand');
+  expect(defaultPackage.devDependencies).not.toHaveProperty('@simpl/element-language-pack');
+  expect(defaultPackage.devDependencies).not.toHaveProperty('@simpl/i18n-builders');
+  expect(defaultPackage.scripts?.build).toBe('ng build');
+  expect(fs.readFileSync(path.join(genPath(), 'src/app/app.config.ts'), 'utf-8')).toContain(
+    "prefix: './assets/i18n/'",
+  );
+  expect(fs.existsSync(path.join(genPath(), 'public/assets/i18n/template.json'))).toBe(false);
+  const defaultWorkspace = JSON.parse(
+    fs.readFileSync(path.join(genPath(), 'angular.json'), 'utf-8'),
+  );
+  expect(defaultWorkspace.projects['element-starter'].architect.build.builder).toBe(
+    '@angular/build:application',
+  );
+});
+
+test('resolves hierarchical language assets from the Angular asset configuration', () => {
+  run([projectName, '--template', 'element-overview', '--siemens-theme', '--no-interactive'], {
+    cwd: genRoot,
+  });
+
+  const generated = genPath();
+  const workspace = JSON.parse(fs.readFileSync(path.join(generated, 'angular.json'), 'utf-8'));
+  const { build, serve } = workspace.projects['element-overview'].architect;
+
+  expect(build.builder).toBe('@simpl/i18n-builders:application');
+  expect(serve.builder).toBe('@simpl/i18n-builders:dev-server');
+  expect(build.options.i18nBuilder[0].assetSourceDir).toBe('src/app/layouts/starter/assets/i18n');
+  expect(
+    fs.existsSync(path.join(generated, 'src/app/layouts/starter/assets/i18n/template.json')),
+  ).toBe(true);
+  expect(build.options.assets).toContainEqual({
+    glob: '**/*',
+    input: 'src/app/layouts/starter/assets',
+    output: 'assets',
+    ignore: ['i18n/template.json'],
+  });
+});
+
+test('uses the blank template language assets for the themed merge command', () => {
+  run([projectName, '--template', 'element-blank', '--siemens-theme', '--no-interactive'], {
+    cwd: genRoot,
+  });
+
+  const generated = genPath();
+  const workspace = JSON.parse(fs.readFileSync(path.join(generated, 'angular.json'), 'utf-8'));
+  const { build, serve } = workspace.projects['element-blank'].architect;
+
+  expect(build.builder).toBe('@simpl/i18n-builders:application');
+  expect(serve.builder).toBe('@simpl/i18n-builders:dev-server');
+  expect(build.options.i18nBuilder[0].assetSourceDir).toBe('public/assets/i18n');
+  expect(build.options.assets).toContainEqual({
+    glob: '**/*',
+    input: 'public',
+    ignore: ['assets/i18n/template.json'],
+  });
+  for (const language of ['en', 'de']) {
+    expect(fs.readFileSync(path.join(generated, `public/assets/i18n/${language}.json`))).toEqual(
+      fs.readFileSync(
+        path.join(CLI_PATH, `template-element/src/app/layouts/blank/assets/i18n/${language}.json`),
+      ),
+    );
+  }
+  expect(fs.readFileSync(path.join(generated, 'public/assets/i18n/template.json'))).toEqual(
+    fs.readFileSync(
+      path.join(CLI_PATH, 'template-element/src/app/layouts/blank/assets/i18n/en.json'),
+    ),
+  );
+});
+
 test('does not prompt for the Siemens theme when explicitly disabled', () => {
   const { stdout, exitCode } = run(
     [
