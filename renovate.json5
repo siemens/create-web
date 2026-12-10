@@ -12,4 +12,22 @@
   addLabels: ["dep-bump"],
   schedule: ["before 7am on Wednesday"],
   timezone: "Etc/UTC",
+  packageRules: [
+    {
+      description: ["Allow internal npm packages without release timestamps"],
+      matchDatasources: ["npm"],
+      matchPackageNames: ["@simpl/**"],
+      minimumReleaseAgeBehaviour: "timestamp-optional",
+    },
+    {
+      matchFileNames: [
+        "packages/create-siemens-web/template-element/package.json",
+        "packages/create-siemens-web/template-ix-angular/package.json",
+        "packages/create-siemens-web/template-ix-react/package.json",
+        "packages/create-siemens-web/template-ix-vue/package.json",
+      ],
+      matchDepTypes: ["dependencies"],
+      semanticCommitScope: "feat",
+    },
+  ],
 }
