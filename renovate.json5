@@ -27,7 +27,7 @@
         "packages/create-siemens-web/template-ix-vue/package.json",
       ],
       matchDepTypes: ["dependencies"],
-      semanticCommitScope: "feat",
+      semanticCommitType: "feat",
     },
   ],
 }
