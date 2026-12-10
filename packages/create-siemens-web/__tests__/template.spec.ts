@@ -7,7 +7,12 @@ import os from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, test } from 'vitest';
 
-import { prepareTemplateFiles, readScaffoldConfig, type ScaffoldConfig } from '../src/template';
+import {
+  getSiemensTheme,
+  prepareTemplateFiles,
+  readScaffoldConfig,
+  type ScaffoldConfig,
+} from '../src/template';
 
 const config: ScaffoldConfig = {
   id: 'fixture',
@@ -484,5 +489,87 @@ describe('asset extraction', () => {
     };
     writeFile('src/app/layouts/starter/assets/image.svg', '<svg></svg>\n');
     expect(() => prepare('starter', scaffoldConfig)).toThrow('outside the project');
+  });
+});
+
+describe('Siemens theme dependencies', () => {
+  test('uses the template package.json version for Element @simpl/brand', () => {
+    const elementConfig: ScaffoldConfig = { ...config, id: 'element' };
+    const templatePackage = { dependencies: { '@simpl/brand': '9.9.9' } };
+
+    const withTheme = prepareTemplateFiles({
+      templateDir,
+      layout: 'starter',
+      packageName: 'test-app',
+      templatePackage,
+      config: elementConfig,
+      siemensTheme: true,
+    });
+    const pkgWithTheme = JSON.parse(
+      withTheme.find(file => file.relativePath === 'package.json')!.content.toString(),
+    );
+    expect(pkgWithTheme.dependencies).toEqual({ '@simpl/brand': '9.9.9' });
+
+    const withoutTheme = prepareTemplateFiles({
+      templateDir,
+      layout: 'starter',
+      packageName: 'test-app',
+      templatePackage,
+      config: elementConfig,
+      siemensTheme: false,
+    });
+    const pkgWithoutTheme = JSON.parse(
+      withoutTheme.find(file => file.relativePath === 'package.json')!.content.toString(),
+    );
+    expect(pkgWithoutTheme.dependencies).toEqual({});
+  });
+
+  test('fails if @simpl/brand is missing from the Element template package.json', () => {
+    const elementConfig: ScaffoldConfig = { ...config, id: 'element' };
+    expect(() =>
+      prepareTemplateFiles({
+        templateDir,
+        layout: 'starter',
+        packageName: 'test-app',
+        templatePackage: { dependencies: {} },
+        config: elementConfig,
+        siemensTheme: true,
+      }),
+    ).toThrow('missing the dependency "@simpl/brand"');
+  });
+
+  test('adds the configured Siemens theme dependency for iX templates', () => {
+    const ixConfig: ScaffoldConfig = { ...config, id: 'ix-react', framework: 'react' };
+    const ixTheme = getSiemensTheme(ixConfig.id);
+    expect(ixTheme?.dependency).toBe('@siemens-ix/corporate-theme');
+    expect(ixTheme?.version).toBeTruthy();
+
+    const withTheme = prepareTemplateFiles({
+      templateDir,
+      layout: 'starter',
+      packageName: 'test-app',
+      templatePackage: { dependencies: {} },
+      config: ixConfig,
+      siemensTheme: true,
+    });
+    const pkgWithTheme = JSON.parse(
+      withTheme.find(file => file.relativePath === 'package.json')!.content.toString(),
+    );
+    expect(pkgWithTheme.dependencies).toEqual({
+      [ixTheme!.dependency]: ixTheme!.version,
+    });
+
+    const withoutTheme = prepareTemplateFiles({
+      templateDir,
+      layout: 'starter',
+      packageName: 'test-app',
+      templatePackage: { dependencies: {} },
+      config: ixConfig,
+      siemensTheme: false,
+    });
+    const pkgWithoutTheme = JSON.parse(
+      withoutTheme.find(file => file.relativePath === 'package.json')!.content.toString(),
+    );
+    expect(pkgWithoutTheme.dependencies).toEqual({});
   });
 });
