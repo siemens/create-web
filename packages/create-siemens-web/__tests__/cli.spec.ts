@@ -1178,14 +1178,19 @@ test('adds the Element brand stylesheet when the Siemens theme is requested', ()
   });
 
   const generated = genPath();
+  const templatePkg: TemplatePackage = JSON.parse(
+    fs.readFileSync(path.join(CLI_PATH, 'template-element/package.json'), 'utf-8'),
+  );
   const pkg: TemplatePackage = JSON.parse(
     fs.readFileSync(path.join(generated, 'package.json'), 'utf-8'),
   );
   const workspace = JSON.parse(fs.readFileSync(path.join(generated, 'angular.json'), 'utf-8'));
   const build = workspace.projects['element-starter'].architect.build;
+  const brandVersion = templatePkg.dependencies?.['@simpl/brand'];
 
+  expect(brandVersion).toBeTruthy();
   expect(build.options.styles).toEqual(['src/styles.scss', 'src/brand.scss']);
-  expect(pkg.dependencies).toHaveProperty('@simpl/brand', '4.0.1');
+  expect(pkg.dependencies).toHaveProperty('@simpl/brand', brandVersion);
   expect(fs.existsSync(path.join(generated, 'src/brand.scss'))).toBe(true);
   expect(fs.readFileSync(path.join(generated, '.npmrc'), 'utf-8')).toContain(
     '@simpl:registry=https://code.siemens.com/api/v4/projects/732/packages/npm/',

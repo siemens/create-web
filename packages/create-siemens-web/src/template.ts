@@ -55,7 +55,7 @@ type OutputPathMapper = (sourcePath: string) => string;
 
 type SiemensTheme = {
   dependency: string;
-  version: string;
+  version?: string;
   registry: string;
   files: string[];
   stylesheet?: string;
@@ -65,14 +65,13 @@ type SiemensTheme = {
 const siemensThemes: Record<string, SiemensTheme | undefined> = {
   element: {
     dependency: '@simpl/brand',
-    version: '4.0.1',
     registry: 'https://code.siemens.com/api/v4/projects/732/packages/npm/',
     files: ['src/brand.scss'],
     defaultStylesheet: 'node_modules/@siemens/element-theme/src/theme.scss',
   },
   ix: {
     dependency: '@siemens-ix/corporate-theme',
-    version: '3.0.0',
+    version: '^3.0.0',
     registry: 'https://code.siemens.com/api/v4/packages/npm/',
     files: [],
     stylesheet: '@siemens-ix/corporate-theme/dist/css/brand-theme.css',
@@ -512,6 +511,7 @@ export const prepareTemplateFiles = ({
   const dependencyNames = new Set([
     ...settings.dependencies,
     ...layouts.flatMap(selectedLayout => selectedLayout.scaffold.dependencies ?? []),
+    ...(siemensTheme && theme && !theme.version ? [theme.dependency] : []),
   ]);
   const sourceDependencies = templatePackage.dependencies ?? {};
   for (const dependency of dependencyNames) {
@@ -528,7 +528,7 @@ export const prepareTemplateFiles = ({
           dependencyNames.has(dependency),
         ),
       ),
-      ...(siemensTheme && theme ? { [theme.dependency]: theme.version } : {}),
+      ...(siemensTheme && theme?.version ? { [theme.dependency]: theme.version } : {}),
     },
   };
 
