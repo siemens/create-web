@@ -10,12 +10,12 @@
     "test": "ng test --watch false"
   },
   "dependencies": {
-    "@angular/common": "22.3.2",
-    "@angular/compiler": "22.3.2",
-    "@angular/core": "22.3.2",
-    "@angular/forms": "22.3.2",
-    "@angular/platform-browser": "22.3.2",
-    "@angular/router": "22.3.2",
+    "@angular/common": "22.3.3",
+    "@angular/compiler": "22.3.3",
+    "@angular/core": "22.3.3",
+    "@angular/forms": "22.3.3",
+    "@angular/platform-browser": "22.3.3",
+    "@angular/router": "22.3.3",
     "@siemens/ix": "^6.0.0",
     "@siemens/ix-aggrid": "^6.0.0",
     "@siemens/ix-angular": "^6.0.0",
@@ -29,9 +29,9 @@
     "zone.js": "~0.16.0"
   },
   "devDependencies": {
-    "@angular/build": "22.3.0",
-    "@angular/cli": "22.3.0",
-    "@angular/compiler-cli": "22.3.2",
+    "@angular/build": "22.3.1",
+    "@angular/cli": "22.3.1",
+    "@angular/compiler-cli": "22.3.3",
     "@playwright/test": "1.65.2",
     "@vitest/browser-playwright": "5.1.2",
     "prettier": "3.10.2",
