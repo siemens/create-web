@@ -1,5 +1,18 @@
 # Changelog
 
+## [0.4.0](https://github.com/siemens/create-web/compare/v0.3.0...v0.4.0) (2026-12-10)
+
+
+### Features
+
+* **deps:** update all non-major dependencies ([c3bf4d7](https://github.com/siemens/create-web/commit/c3bf4d700f4e0a186b71dd39e429fb954a3b246a))
+* **deps:** update dependency @simpl/brand to v4.3.0 ([ceaf7ff](https://github.com/siemens/create-web/commit/ceaf7ff64afe74c941a2892efa9b9dba4177b3e3))
+
+
+### Bug Fixes
+
+* **create-siemens-web:** read @simpl/brand version from template and use ^3.0.0 for iX theme ([81e2471](https://github.com/siemens/create-web/commit/81e2471148b9985db790c96b684d3ee33cc926a6))
+
 ## [0.3.0](https://github.com/siemens/create-web/compare/v0.2.0...v0.3.0) (2026-12-10)
 
 
