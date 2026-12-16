@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.5.0](https://github.com/siemens/create-web/compare/v0.4.0...v0.5.0) (2026-12-16)
+
+
+### Features
+
+* **deps:** update all non-major dependencies ([a8c2ac2](https://github.com/siemens/create-web/commit/a8c2ac2a2d2cea1ce3fa66a0187fba3c44c647cf))
+
 ## [0.4.0](https://github.com/siemens/create-web/compare/v0.3.0...v0.4.0) (2026-12-10)
 
 
